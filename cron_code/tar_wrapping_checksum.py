@@ -330,7 +330,7 @@ def main():
         file_type,
     )
 
-    if file_type.lower() not in ["dpx", "dcp", "dcdm", "wav", "tar", "tif", "tiff"]:
+    if file_type.lower() not in ["dpx", "dcp", "dcdm", "wav", "tif", "tiff"]:
         LOGGER.warning(
             "File type absent or doesn't match DPX, DCP, DCDM or WAV. Script exiting"
         )
