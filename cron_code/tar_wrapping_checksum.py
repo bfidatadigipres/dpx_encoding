@@ -35,6 +35,7 @@ import os
 import shutil
 import sys
 import tarfile
+import tenacity
 
 sys.path.append(os.environ["CODE"])
 import adlib_v3 as adlib
@@ -61,6 +62,8 @@ LOG = os.path.join(
     os.environ.get("LOG_PATH"),
     f"tar_wrapping_checksum_{LOCAL_PATH.replace('/', '_')}.log",
 )
+METADATA_PATH = os.environ.get("CID_MEDIAINFO")
+FIRST_FILE_ONLY = {"dpx", "tiff", "tif"}
 CID_API = utils.get_current_api()
 
 # Logging config
@@ -268,6 +271,81 @@ def make_manifest(tar_path, md5_dct):
     if os.path.exists(md5_path):
         return md5_path
 
+@tenacity.retry(
+    retry=tenacity.retry_if_exception_type(subprocess.CalledProcessError),
+    stop=tenacity.stop_after_attempt(5),
+    reraise=True,
+)
+def _write_mediainfo(file_path, main_folder):
+    filename = os.path.basename(file_path)
+
+    out_json = os.path.join(METADATA_PATH, f"{main_folder}_{filename}_SOURCE.json")
+    out_txt = os.path.join(METADATA_PATH, f"{main_folder}_{filename}_SOURCE.txt")
+
+    commands = (
+        ["mediainfo", "--Full", "--Output=JSON", f"--LogFile={out_json}", file_path],
+        ["mediainfo", "--Full", f"--LogFile={out_txt}", file_path],
+    )
+
+    for cmd in commands:
+        try:
+            subprocess.run(
+                cmd,
+                check=True,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except subprocess.CalledProcessError as err:
+            print(f"mediainfo failed ({err.returncode}): {err.stderr.strip()}")
+            raise
+
+    return out_json, out_txt
+
+@tenacity.retry(
+    retry=tenacity.retry_if_exception_type(subprocess.CalledProcessError),
+    stop=tenacity.stop_after_attempt(5),
+    wait=tenacity.wait_exponential(multiplier=0.5, max=5),
+    reraise=True,
+)
+def _write_mediainfo(file_path, main_folder):
+    """Run mediainfo on one file, writing <main_folder>_<filename>_SOURCE .json and .txt."""
+    filename = os.path.basename(file_path)
+    out_json = os.path.join(METADATA_PATH, f"{main_folder}_{filename}_SOURCE.json")
+    out_txt = os.path.join(METADATA_PATH, f"{main_folder}_{filename}_SOURCE.txt")
+
+    subprocess.run(
+        ["mediainfo", "--Full", "--Output=JSON", f"--LogFile={out_json}", file_path],
+        check=True,
+    )
+    subprocess.run(
+        ["mediainfo", "--Full", f"--LogFile={out_txt}", file_path],
+        check=True,
+    )
+
+
+def retrieve_mediainfo_data(folderpath, file_type):
+    if file_type is None:
+        raise ValueError(f"Unsupported file_type: {file_type!r}")
+
+    names = sorted(
+        name
+        for name in os.listdir(folderpath)
+        if name.lower().endswith(file_type) and not name.startswith(".")
+    )
+    if not names:
+        raise FileNotFoundError(f"No {file_type} files in {folderpath}")
+
+    if file_type.lower() in FIRST_FILE_ONLY:
+        names = names[:1]            # DPX/TIFF: first frame is enough
+
+    main_folder = os.path.basename(os.path.normpath(folderpath))
+    written = []
+    for name in names:               # WAV: every file gets processed
+        out = os.path.join(folderpath, name)
+        _write_mediainfo(out, main_folder)
+        written.append(out)
+    return written
 
 def main():
     """
@@ -341,6 +419,10 @@ def main():
             f"File type absent or doesn't match those for TAR: {file_type}. Exiting."
         )
 
+    if file_type in ["dpx", "tiff", "tif"]:
+        out = retrieve_mediainfo_data(fullpath, file_type)
+    if file_type in ["wav"]:
+        out = retrieve_mediainfo_data(fullpath, file_type)
     # Calculate checksum manifest for supplied fullpath
     local_md5 = {}
     directory = False
