@@ -309,7 +309,7 @@ def _write_mediainfo(file_path, main_folder):
     reraise=True,
 )
 def _write_mediainfo(file_path, main_folder):
-    """Run mediainfo on one file, writing <main_folder>_<filename>_SOURCE .json and .txt."""
+    """Run mediainfo on one file, writing <main_folder>_<filename>_SOURCE .json and .txt. """
     filename = os.path.basename(file_path)
     out_json = os.path.join(METADATA_PATH, f"{main_folder}_{filename}_SOURCE.json")
     out_txt = os.path.join(METADATA_PATH, f"{main_folder}_{filename}_SOURCE.txt")
