@@ -9,4 +9,4 @@ dicttoxml==1.7.16
 lxml==6.1.0
 requests==2.34.0
 
-urllib3==2.8.0
+urllib3==2.8.1
